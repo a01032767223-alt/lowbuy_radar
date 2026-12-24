@@ -153,6 +153,47 @@ def index_row(sym, name, mkt, closes, dates):
     return row
 
 
+WEEK_DAYS = 5  # 주간 탭: 최근 5거래일
+
+
+def is_pick(a):
+    """'오늘의 저가 후보'와 같은 기준: 흑자(우량·보통) + 상장 200거래일 이상 + 저가 점수 50 이상."""
+    return a["quality"] in ("우량", "보통") and a["days"] >= 200 and a["low_score"] >= 50
+
+
+def weekly(stock_data, index_data, n=WEEK_DAYS):
+    """최근 n거래일 각각의 날까지의 가격으로 저가 점수를 다시 계산한다.
+    목표가·예상 PER·이익률은 오늘 값을 그대로 쓴다(과거 값은 구할 수 없음)."""
+    import bisect
+    out = {}
+    for mkt, ref in (("US", "^GSPC"), ("KR", "^KS11")):
+        if ref in index_data:
+            days = index_data[ref][1][-n:]
+        else:  # 지수가 없으면 종목 날짜에서 고른다
+            ds = sorted({d for s, nm, m, g in UNIVERSE if m == mkt and s in stock_data
+                         for d in stock_data[s][1][-n:]})
+            days = ds[-n:]
+        rows = []
+        for sym, name, m, group in UNIVERSE:
+            if m != mkt or sym not in stock_data:
+                continue
+            closes, dates, info = stock_data[sym]
+            scores, picks = [], []
+            for d in days:
+                i = bisect.bisect_right(dates, d)  # d일까지의 종가 개수
+                if i < 15:
+                    scores.append(None); picks.append(False); continue
+                a = analyze(closes[:i], info, group)
+                scores.append(a["low_score"]); picks.append(is_pick(a))
+            got = [s for s in scores if s is not None]
+            rows.append(dict(sym=sym, name=name, mkt=mkt, group=group,
+                             scores=scores, picks=picks, hits=sum(picks),
+                             avg=round(sum(got) / len(got)) if got else None))
+        rows.sort(key=lambda r: (-r["hits"], -(r["avg"] or 0)))
+        out[mkt] = dict(days=days, rows=rows)
+    return out
+
+
 def build(stock_data, index_data, prev=None, generated_at=None):
     """stock_data: {sym: (closes, dates, info)}  index_data: {sym: (closes, dates)}"""
     stocks, errors = [], []
@@ -183,6 +224,7 @@ def build(stock_data, index_data, prev=None, generated_at=None):
         overheat_syms=[s["sym"] for s in hot],
         overheat_new=[s["sym"] for s in hot if s["hot_new"]],
         errors=errors,
+        weekly=weekly(stock_data, index_data),
         rules=dict(overheat_strong=OVERHEAT_STRONG, kospi_ath=KOSPI_ATH),
     )
 

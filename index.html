@@ -81,6 +81,24 @@ details{background:var(--card);border:1px solid var(--line);border-radius:16px;p
 summary{font-weight:700;font-size:17px;cursor:pointer}
 details p,details li{font-size:15px;color:var(--sub)}
 .foot{font-size:14px;color:var(--dim);margin:18px 2px}
+.vtabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:5px;margin:6px 0 4px;position:sticky;top:env(safe-area-inset-top);z-index:5}
+.vtabs button{font:inherit;font-size:17px;font-weight:800;border:0;border-radius:10px;background:transparent;color:var(--sub);min-height:46px}
+.vtabs button.on{background:var(--accent);color:#0b1520}
+@media (prefers-color-scheme: light){.vtabs button.on{color:#fff}}
+.wk .wtop{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.wk .wname{font-size:19px;font-weight:800;letter-spacing:-.3px}
+.wk .wname small{display:block;font-size:13px;color:var(--sub);font-weight:600}
+.wk .whit{font-size:16px;font-weight:800;white-space:nowrap;text-align:right}
+.wk .whit small{display:block;font-size:13px;color:var(--sub);font-weight:600}
+.wdays{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:10px}
+.wday{border-radius:10px;background:var(--card2);text-align:center;padding:5px 2px;min-width:0}
+.wday .d{font-size:12px;color:var(--sub);white-space:nowrap}
+.wday .s{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
+.wday.on{background:var(--down);color:#fff}
+.wday.on .d{color:#ffffffcc}
+.wday.na .s{color:var(--dim)}
+.wk.full{border-color:#4f9dff88}
+.wk .trend{font-size:14px;color:var(--sub);margin-top:6px}
 .err{background:#ffb54722;border:1px solid #ffb54766;border-radius:12px;padding:8px 12px;font-size:14px;margin:8px 0}
 </style>
 </head>
@@ -92,6 +110,20 @@ details p,details li{font-size:15px;color:var(--sub)}
 </header>
 <div id="warn"></div>
 
+<div class="vtabs" id="vtabs" role="tablist">
+  <button data-v="today" role="tab">📡 오늘</button>
+  <button data-v="week" role="tab">📅 주간</button>
+</div>
+
+<div id="v-week" hidden>
+<h2>📅 주간 저가 후보</h2>
+<p class="h2sub">최근 5거래일 동안 '오늘의 저가 후보' 기준에 며칠 들었는지 — 자주 든 종목 순</p>
+<div class="tabs" id="wtabs"></div>
+<div id="week"></div>
+<p class="h2sub" style="margin-top:4px">칸 안의 숫자는 그날의 저가 점수예요. 파란 칸이 후보 기준(흑자 · 상장 200거래일 이상 · 50점 이상)을 넘은 날입니다. 지난 날의 점수는 그날까지의 가격으로 다시 계산했고, 목표가·예상 PER은 오늘 값을 썼어요.</p>
+</div>
+
+<div id="v-today">
 <h2>시장 온도</h2>
 <p class="h2sub">지수가 고점에서 얼마나 내려왔는지</p>
 <div class="grid2" id="indices"></div>
@@ -107,6 +139,7 @@ details p,details li{font-size:15px;color:var(--sub)}
 <h2>전체 감시 종목</h2>
 <div class="tabs" id="tabs"></div>
 <div class="card" style="padding:6px 10px"><table id="tbl"></table></div>
+</div>
 
 <details>
   <summary>점수는 이렇게 계산해요</summary>
@@ -250,6 +283,55 @@ function renderTable(){
       <td style="color:${s.heat_score>=70?"var(--hot)":"inherit"}">${s.heat_score}</td></tr>`).join("");
 }
 
+// ── 주간 저가 후보 ──
+const WD = "일월화수목금토";
+let wview = "US";
+const dlabel = d => { const t = new Date(d+"T00:00:00Z"); return isNaN(t) ? d : `${d.slice(5).replace("-","/")}(${WD[t.getUTCDay()]})`; };
+function renderWeek(){
+  const W = DATA.weekly;
+  const mk = ["US","KR"].filter(m => W && W[m] && W[m].days && W[m].days.length);
+  if(!mk.length){
+    $("wtabs").innerHTML = "";
+    $("week").innerHTML = `<div class="card empty">주간 자료는 다음 자동 갱신(장 마감 후)부터 보여요.</div>`; return;
+  }
+  if(!mk.includes(wview)) wview = mk[0];
+  $("wtabs").innerHTML = mk.map(m=>`<button class="${m===wview?"on":""}" data-m="${m}">${MKT[m]}</button>`).join("");
+  $("wtabs").querySelectorAll("button").forEach(b=>b.onclick=()=>{wview=b.dataset.m;renderWeek();});
+  const w = W[wview], n = w.days.length;
+  const rows = w.rows.filter(r => r.hits > 0);
+  if(!rows.length){ $("week").innerHTML = `<div class="card empty">이번 주에는 ${MKT[wview]} 종목 중 기준을 넘은 날이 없었어요.</div>`; return; }
+  $("week").innerHTML = rows.map(r=>{
+    const got = r.scores.filter(v=>v!=null);
+    const diff = got.length>1 ? got[got.length-1]-got[0] : null;
+    const trend = diff==null ? "" : `한 주 사이 저가 점수 ${got[0]} → ${got[got.length-1]}` +
+      (diff===0 ? " (그대로)" : diff>0 ? ` (${diff}점 올라 더 싸짐)` : ` (${-diff}점 내려 덜 싸짐)`);
+    return `<div class="card wk ${r.hits===n?"full":""}">
+      <div class="wtop">
+        <div class="wname">${esc(r.name)}<small>${MKT[r.mkt]} · ${GROUP[r.group]}</small></div>
+        <div class="whit">${n}일 중 ${r.hits}일<small>평균 ${r.avg==null?"–":r.avg}점</small></div>
+      </div>
+      <div class="wdays">${w.days.map((d,i)=>{
+        const s = r.scores[i];
+        return `<div class="wday ${r.picks[i]?"on":""} ${s==null?"na":""}"><div class="d">${dlabel(d)}</div><div class="s">${s==null?"–":s}</div></div>`;
+      }).join("")}</div>
+      ${trend?`<div class="trend">${trend}</div>`:""}
+    </div>`;
+  }).join("");
+}
+
+// ── 오늘 / 주간 화면 전환 ──
+let page = "today";
+try { if (location.hash === "#week" || localStorage.getItem("lr_page") === "week") page = "week"; } catch(e) {}
+function renderPage(){
+  $("v-today").hidden = page !== "today";
+  $("v-week").hidden = page !== "week";
+  $("vtabs").querySelectorAll("button").forEach(b=>{ b.classList.toggle("on", b.dataset.v===page); b.setAttribute("aria-selected", b.dataset.v===page); });
+}
+$("vtabs").querySelectorAll("button").forEach(b=>b.onclick=()=>{
+  page = b.dataset.v; renderPage(); window.scrollTo(0,0);
+  try { localStorage.setItem("lr_page", page); } catch(e) {}
+});
+
 function renderMeta(live){
   const g = new Date(DATA.generated_at);
   const t = isNaN(g) ? DATA.generated_at : g.toLocaleString("ko-KR",{timeZone:"Asia/Seoul",month:"long",day:"numeric",weekday:"short",hour:"2-digit",minute:"2-digit"});
@@ -258,7 +340,7 @@ function renderMeta(live){
     (live ? "" : ` <span class="badge" style="background:var(--warn);color:#111">저장본</span>`);
   $("warn").innerHTML = DATA.errors && DATA.errors.length ? `<div class="err">불러오지 못한 종목: ${DATA.errors.map(esc).join(", ")}</div>` : "";
 }
-function renderAll(live){ renderMeta(live); renderIndices(); renderPicks(); renderHot(); renderTabs(); renderTable(); }
+function renderAll(live){ renderMeta(live); renderIndices(); renderPicks(); renderHot(); renderTabs(); renderTable(); renderWeek(); renderPage(); }
 
 renderAll(false);
 fetch("data.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():Promise.reject(r.status))
