@@ -99,6 +99,11 @@ details p,details li{font-size:15px;color:var(--sub)}
 .wday.na .s{color:var(--dim)}
 .wk.full{border-color:#4f9dff88}
 .wk .trend{font-size:14px;color:var(--sub);margin-top:6px}
+.wchart{display:block;width:100%;height:auto;margin-top:8px}
+.wvol{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:15px;color:var(--sub);margin-top:4px}
+.wvol b{color:var(--ink);font-variant-numeric:tabular-nums}
+.wlegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--sub);margin:0 2px 10px}
+.wlegend i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 .err{background:#ffb54722;border:1px solid #ffb54766;border-radius:12px;padding:8px 12px;font-size:14px;margin:8px 0}
 </style>
 </head>
@@ -119,8 +124,9 @@ details p,details li{font-size:15px;color:var(--sub)}
 <h2>📅 주간 저가 후보</h2>
 <p class="h2sub">최근 5거래일 동안 '오늘의 저가 후보' 기준에 며칠 들었는지 — 자주 든 종목 순</p>
 <div class="tabs" id="wtabs"></div>
+<div class="wlegend"><span><i style="background:var(--down)"></i>후보 기준을 넘은 날</span><span><i style="background:var(--card);border:2px solid var(--dim)"></i>못 넘은 날</span><span><i style="background:none;border-top:2px dashed var(--warn);border-radius:0;height:0;width:16px"></i>기준선 50점</span></div>
 <div id="week"></div>
-<p class="h2sub" style="margin-top:4px">칸 안의 숫자는 그날의 저가 점수예요. 파란 칸이 후보 기준(흑자 · 상장 200거래일 이상 · 50점 이상)을 넘은 날입니다. 지난 날의 점수는 그날까지의 가격으로 다시 계산했고, 목표가·예상 PER은 오늘 값을 썼어요.</p>
+<p class="h2sub" style="margin-top:4px">선 그래프의 숫자는 그날의 저가 점수예요. 파란 점이 후보 기준(흑자 · 상장 200거래일 이상 · 50점 이상)을 넘은 날입니다. 그래프 세로 눈금은 종목마다 점수 범위에 맞춰 늘려 보여 주므로, 실제 크기는 '5일 변동 폭' 숫자로 비교하세요. 지난 날의 점수는 그날까지의 가격으로 다시 계산했고, 목표가·예상 PER은 오늘 값을 썼어요.</p>
 </div>
 
 <div id="v-today">
@@ -287,6 +293,43 @@ function renderTable(){
 const WD = "일월화수목금토";
 let wview = "US";
 const dlabel = d => { const t = new Date(d+"T00:00:00Z"); return isNaN(t) ? d : `${d.slice(5).replace("-","/")}(${WD[t.getUTCDay()]})`; };
+// 종목별 5일 저가 점수 선 그래프 (SVG)
+function wchart(r, days){
+  const W=340, H=150, L=36, R=36, T=10, B=30, PT=26, PB=12;  // PT·PB: 점 위아래 여백(숫자 자리)
+  const got = r.scores.filter(v=>v!=null);
+  if(!got.length) return "";
+  let lo = Math.min(...got), hi = Math.max(...got);
+  const near50 = lo <= 56 && hi >= 44;           // 기준선 50이 범위 근처면 함께 보여 줌
+  if(near50){ lo = Math.min(lo,50); hi = Math.max(hi,50); }
+  let span = hi - lo; if(span < 10){ const m=(hi+lo)/2; lo = m-5; hi = m+5; span = 10; }
+  
+  const n = days.length;
+  const X = i => L + (n===1 ? (W-L-R)/2 : i*(W-L-R)/(n-1));
+  const Y = v => T + PT + (hi-v)/(hi-lo)*(H-T-B-PT-PB);
+  let d = "", pen = false;
+  r.scores.forEach((v,i)=>{ if(v==null){pen=false;return;} d += (pen?"L":"M")+X(i).toFixed(1)+" "+Y(v).toFixed(1)+" "; pen=true; });
+  const grid = `<line x1="8" x2="${W-8}" y1="${H-B}" y2="${H-B}" stroke="var(--line)" stroke-width="1"/>`;
+  const base = (50>=lo && 50<=hi) ? `<line x1="8" x2="${W-8}" y1="${Y(50)}" y2="${Y(50)}" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${W-8}" y="${Y(50)+15}" font-size="12" fill="var(--warn)" text-anchor="end">기준 50</text>` : "";
+  const dots = r.scores.map((v,i)=>{
+    const dl = `<text x="${X(i)}" y="${H-8}" font-size="12" fill="var(--sub)" text-anchor="middle">${dlabel(days[i])}</text>`;
+    if(v==null) return dl + `<text x="${X(i)}" y="${(T+H-B)/2}" font-size="14" fill="var(--dim)" text-anchor="middle">–</text>`;
+    const on = r.picks[i];
+    return dl + `<circle cx="${X(i)}" cy="${Y(v)}" r="6" fill="${on?"var(--down)":"var(--card)"}" stroke="${on?"var(--down)":"var(--dim)"}" stroke-width="2.5"/>` +
+      `<text x="${X(i)}" y="${Y(v)-12}" font-size="16" font-weight="800" fill="var(--ink)" text-anchor="middle">${v}</text>`;
+  }).join("");
+  const label = `${r.name} 5일 저가 점수: ` + r.scores.map((v,i)=>`${dlabel(days[i])} ${v==null?"자료 없음":v+"점"}${r.picks[i]?"(후보)":""}`).join(", ");
+  return `<svg class="wchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${grid}${base}<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>${dots}</svg>`;
+}
+// 변동성: 5일 변동 폭(최고−최저)과 하루 최대 변화
+function wvol(r){
+  const got = r.scores.filter(v=>v!=null);
+  if(got.length < 2) return "";
+  const lo = Math.min(...got), hi = Math.max(...got);
+  let big = 0;
+  for(let i=1;i<r.scores.length;i++){ const a=r.scores[i-1], b=r.scores[i]; if(a!=null && b!=null && Math.abs(b-a) > Math.abs(big)) big = b-a; }
+  const lvl = hi-lo >= 8 ? "크게 흔들림" : hi-lo >= 4 ? "보통" : "안정적";
+  return `<div class="wvol"><span>5일 변동 폭 <b>${hi-lo}점</b> (${lo}~${hi}) · ${lvl}</span><span>하루 최대 변화 <b>${big>0?"+":""}${big}점</b></span></div>`;
+}
 function renderWeek(){
   const W = DATA.weekly;
   const mk = ["US","KR"].filter(m => W && W[m] && W[m].days && W[m].days.length);
@@ -310,10 +353,8 @@ function renderWeek(){
         <div class="wname">${esc(r.name)}<small>${MKT[r.mkt]} · ${GROUP[r.group]}</small></div>
         <div class="whit">${n}일 중 ${r.hits}일<small>평균 ${r.avg==null?"–":r.avg}점</small></div>
       </div>
-      <div class="wdays">${w.days.map((d,i)=>{
-        const s = r.scores[i];
-        return `<div class="wday ${r.picks[i]?"on":""} ${s==null?"na":""}"><div class="d">${dlabel(d)}</div><div class="s">${s==null?"–":s}</div></div>`;
-      }).join("")}</div>
+      ${wchart(r, w.days)}
+      ${wvol(r)}
       ${trend?`<div class="trend">${trend}</div>`:""}
     </div>`;
   }).join("");
